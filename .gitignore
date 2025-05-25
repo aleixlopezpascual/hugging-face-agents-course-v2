@@ -1,0 +1,13 @@
+.env
+.idea/
+__pycache__/
+gaia-env/*
+/gaia-env
+project_planning.md
+projectdescription.md
+test_agent.py
+test_groq_api.py
+test_groq_api_with_dotenv.py
+test_results.json
+test_xai_api.py
+update_groq_key.py

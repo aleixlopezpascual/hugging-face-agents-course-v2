@@ -1,0 +1,10 @@
+gradio[oauth]
+requests
+smolagents[openai]
+python-dotenv
+pandas
+numpy
+openai
+duckduckgo-search
+Pillow
+pytesseract
