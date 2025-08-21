@@ -236,7 +236,7 @@ with gr.Blocks() as demo:
         **Configuration:**
         
         You can configure the agent by setting these environment variables:
-        - `AGENT_MODEL_TYPE`: Model type (HfApiModel, InferenceClientModel, LiteLLMModel, OpenAIServerModel)
+        - `AGENT_MODEL_TYPE`: Model type (ApiModel, InferenceClientModel, LiteLLMModel, OpenAIServerModel)
         - `AGENT_MODEL_ID`: Model ID
         - `AGENT_TEMPERATURE`: Temperature for generation (0.0-1.0)
         - `AGENT_EXECUTOR_TYPE`: Type of executor ('local' or 'e2b')

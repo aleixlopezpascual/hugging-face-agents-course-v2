@@ -1,7 +1,7 @@
 from smolagents import (
     CodeAgent, 
     DuckDuckGoSearchTool, 
-    HfApiModel, 
+    ApiModel,
     LiteLLMModel,
     OpenAIServerModel,
     PythonInterpreterTool,
@@ -14,6 +14,7 @@ import tempfile
 import re
 import json
 import requests
+import anyio
 from urllib.parse import urlparse
 
 @tool
@@ -211,7 +212,7 @@ class GAIAAgent:
         self.system_prompt = system_prompt  # Store for potential future use
         
         # Initialize model based on configuration
-        if model_type == "HfApiModel":
+        if model_type == "ApiModel":
             if api_key is None:
                 api_key = os.getenv("HUGGINGFACEHUB_API_TOKEN")
                 if not api_key:
@@ -220,7 +221,7 @@ class GAIAAgent:
             if self.verbose:
                 print(f"Using Hugging Face token: {api_key[:5]}...")
                 
-            self.model = HfApiModel(
+            self.model = ApiModel(
                 # Important to request access to the model
                 model_id=model_id or "meta-llama/Llama-3-70B-Instruct",
                 token=api_key,
@@ -348,7 +349,7 @@ class GAIAAgent:
         if self.verbose:
             print("Agent initialized and ready")
     
-    def answer_question(self, question: str, task_file_path: Optional[str] = None) -> str:
+    async def answer_question(self, question: str, task_file_path: Optional[str] = None) -> str:
         """
         Process a GAIA benchmark question and return the answer
         
@@ -419,7 +420,7 @@ For example, if asked "What is the capital of France?", respond simply with "Par
 """
             
             # Run the agent with the question
-            answer = self.agent.run(full_prompt)
+            answer = await anyio.to_thread.run_sync(self.agent.run, full_prompt)
             
             # Clean up the answer to ensure it's in the expected format
             # Remove common prefixes that models often add
