@@ -1,5 +1,7 @@
 gradio[oauth]
 requests
+aiohttp
+anyio
 smolagents[openai]
 python-dotenv
 pandas

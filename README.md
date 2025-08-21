@@ -88,7 +88,7 @@ XAI_API_KEY=your_xai_api_key_here  # For X.AI/Grok models
 
 #### Agent Configuration
 ```
-AGENT_MODEL_TYPE=OpenAIServerModel  # HfApiModel, InferenceClientModel, LiteLLMModel, OpenAIServerModel
+AGENT_MODEL_TYPE=OpenAIServerModel  # ApiModel, InferenceClientModel, LiteLLMModel, OpenAIServerModel
 AGENT_MODEL_ID=gpt-4o  # Model ID depends on the model type
 AGENT_TEMPERATURE=0.2
 AGENT_EXECUTOR_TYPE=local  # local or e2b for secure execution

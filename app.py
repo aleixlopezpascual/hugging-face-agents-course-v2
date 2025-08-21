@@ -1,6 +1,8 @@
 import os
 import gradio as gr
 import requests
+import aiohttp
+import asyncio
 import inspect
 import pandas as pd
 from core_agent import GAIAAgent
@@ -77,17 +79,17 @@ class BasicAgent:
                             verbose=verbose
                         )
                         print(f"Using OpenAIServerModel with X.AI API at {api_base}")
-                    elif model_type == "HfApiModel" and hf_token:
+                    elif model_type == "ApiModel" and hf_token:
                         # Use Hugging Face API
                         self.gaia_agent = GAIAAgent(
-                            model_type="HfApiModel",
+                            model_type="ApiModel",
                             model_id=model_id,
                             api_key=hf_token,
                             temperature=temperature,
                             executor_type="local",
                             verbose=verbose
                         )
-                        print(f"Using HfApiModel with model_id: {model_id}")
+                        print(f"Using ApiModel with model_id: {model_id}")
                     elif openai_key:
                         # Default to OpenAI API
                         api_base = os.environ.get("AGENT_API_BASE")
@@ -110,7 +112,7 @@ class BasicAgent:
                         print("WARNING: Using fallback initialization with available token")
                         if hf_token:
                             self.gaia_agent = GAIAAgent(
-                                model_type="HfApiModel",
+                                model_type="ApiModel",
                                 model_id="mistralai/Mistral-7B-Instruct-v0.2",
                                 api_key=hf_token,
                                 temperature=temperature,
@@ -139,16 +141,16 @@ class BasicAgent:
                 except ImportError as ie:
                     # Handle OpenAI module errors specifically
                     if "openai" in str(ie).lower() and hf_token:
-                        print(f"OpenAI module error: {ie}. Falling back to HfApiModel.")
+                        print(f"OpenAI module error: {ie}. Falling back to ApiModel.")
                         self.gaia_agent = GAIAAgent(
-                            model_type="HfApiModel",
+                            model_type="ApiModel",
                             model_id="mistralai/Mistral-7B-Instruct-v0.2",
                             api_key=hf_token,
                             temperature=temperature,
                             executor_type="local",
                             verbose=verbose
                         )
-                        print(f"Using HfApiModel with model_id: mistralai/Mistral-7B-Instruct-v0.2 (fallback)")
+                        print(f"Using ApiModel with model_id: mistralai/Mistral-7B-Instruct-v0.2 (fallback)")
                     else:
                         raise
             else:
@@ -165,14 +167,14 @@ class BasicAgent:
             self.gaia_agent = None
             print("WARNING: Failed to initialize agent. Falling back to basic responses.")
             
-    def __call__(self, question: str) -> str:
+    async def __call__(self, question: str) -> str:
         print(f"Agent received question (first 50 chars): {question[:50]}...")
         
         # Check if we have a functioning GAIA agent
         if self.gaia_agent:
             try:
                 # Process the question using the GAIA agent
-                answer = self.gaia_agent.answer_question(question)
+                answer = await self.gaia_agent.answer_question(question)
                 print(f"Agent generated answer: {answer[:50]}..." if len(answer) > 50 else f"Agent generated answer: {answer}")
                 return answer
             except Exception as e:
@@ -183,7 +185,7 @@ class BasicAgent:
             # We don't have a valid agent, provide a basic response
             return "The agent is not properly initialized. Please check your API keys and configuration."
 
-def run_and_submit_all( profile: gr.OAuthProfile | None):
+async def run_and_submit_all(profile: gr.OAuthProfile | None, progress=gr.Progress(track_tqdm=True)):
     """
     Fetches all questions, runs the BasicAgent on them, submits all answers,
     and displays the results.
@@ -192,7 +194,7 @@ def run_and_submit_all( profile: gr.OAuthProfile | None):
     space_id = os.getenv("SPACE_ID") # Get the SPACE_ID for sending link to the code
 
     if profile:
-        username= f"{profile.username}"
+        username = profile.username
         print(f"User logged in: {username}")
     else:
         print("User not logged in.")
@@ -202,76 +204,73 @@ def run_and_submit_all( profile: gr.OAuthProfile | None):
     questions_url = f"{api_url}/questions"
     submit_url = f"{api_url}/submit"
 
-    # 1. Instantiate Agent ( modify this part to create your agent)
+    # 1. Instantiate Agent
     try:
         agent = BasicAgent()
-        
-        # Check if agent is properly initialized
         if not agent.gaia_agent:
             print("ERROR: Agent was not properly initialized")
             return "ERROR: Agent was not properly initialized. Check the logs for details on missing API keys or configuration.", None
-        
     except Exception as e:
         print(f"Error instantiating agent: {e}")
         return f"Error initializing agent: {e}", None
-    # In the case of an app running as a hugging Face space, this link points toward your codebase ( usefull for others so please keep it public)
+
     agent_code = f"https://huggingface.co/spaces/{space_id}/tree/main"
     print(agent_code)
 
-    # 2. Fetch Questions
+    # 2. Fetch Questions Asynchronously
     print(f"Fetching questions from: {questions_url}")
     try:
-        response = requests.get(questions_url, timeout=15)
-        response.raise_for_status()
-        questions_data = response.json()
+        async with aiohttp.ClientSession() as session:
+            async with session.get(questions_url, timeout=15) as response:
+                response.raise_for_status()
+                questions_data = await response.json()
         if not questions_data:
-             print("Fetched questions list is empty.")
-             return "Fetched questions list is empty or invalid format.", None
+            print("Fetched questions list is empty.")
+            return "Fetched questions list is empty or invalid format.", None
         print(f"Fetched {len(questions_data)} questions.")
-    except requests.exceptions.RequestException as e:
+    except Exception as e:
         print(f"Error fetching questions: {e}")
         return f"Error fetching questions: {e}", None
-    except requests.exceptions.JSONDecodeError as e:
-         print(f"Error decoding JSON response from questions endpoint: {e}")
-         print(f"Response text: {response.text[:500]}")
-         return f"Error decoding server response for questions: {e}", None
-    except Exception as e:
-        print(f"An unexpected error occurred fetching questions: {e}")
-        return f"An unexpected error occurred fetching questions: {e}", None
 
-    # 3. Run your Agent
+    # 3. Run your Agent Concurrently
     results_log = []
     answers_payload = []
-    print(f"Running agent on {len(questions_data)} questions...")
-    for item in questions_data:
+
+    async def process_question(item):
         task_id = item.get("task_id")
         question_text = item.get("question")
         if not task_id or question_text is None:
             print(f"Skipping item with missing task_id or question: {item}")
-            continue
+            return
+
         try:
-            submitted_answer = agent(question_text)
+            submitted_answer = await agent(question_text)
             answers_payload.append({"task_id": task_id, "submitted_answer": submitted_answer})
             results_log.append({"Task ID": task_id, "Question": question_text, "Submitted Answer": submitted_answer})
         except Exception as e:
-             print(f"Error running agent on task {task_id}: {e}")
-             results_log.append({"Task ID": task_id, "Question": question_text, "Submitted Answer": f"AGENT ERROR: {e}"})
+            print(f"Error running agent on task {task_id}: {e}")
+            results_log.append({"Task ID": task_id, "Question": question_text, "Submitted Answer": f"AGENT ERROR: {e}"})
+
+    tasks = [process_question(item) for item in questions_data]
+    for future in progress.tqdm(asyncio.as_completed(tasks), total=len(tasks)):
+        await future
 
     if not answers_payload:
         print("Agent did not produce any answers to submit.")
         return "Agent did not produce any answers to submit.", pd.DataFrame(results_log)
 
-    # 4. Prepare Submission 
+    # 4. Prepare Submission
     submission_data = {"username": username.strip(), "agent_code": agent_code, "answers": answers_payload}
-    status_update = f"Agent finished. Submitting {len(answers_payload)} answers for user '{username}'..."
-    print(status_update)
+    print(f"Agent finished. Submitting {len(answers_payload)} answers for user '{username}'...")
 
-    # 5. Submit
+    # 5. Submit Asynchronously
     print(f"Submitting {len(answers_payload)} answers to: {submit_url}")
     try:
-        response = requests.post(submit_url, json=submission_data, timeout=60)
-        response.raise_for_status()
-        result_data = response.json()
+        async with aiohttp.ClientSession() as session:
+            async with session.post(submit_url, json=submission_data, timeout=60) as response:
+                response.raise_for_status()
+                result_data = await response.json()
+
         final_status = (
             f"Submission Successful!\n"
             f"User: {result_data.get('username')}\n"
@@ -282,32 +281,11 @@ def run_and_submit_all( profile: gr.OAuthProfile | None):
         print("Submission successful.")
         results_df = pd.DataFrame(results_log)
         return final_status, results_df
-    except requests.exceptions.HTTPError as e:
-        error_detail = f"Server responded with status {e.response.status_code}."
-        try:
-            error_json = e.response.json()
-            error_detail += f" Detail: {error_json.get('detail', e.response.text)}"
-        except requests.exceptions.JSONDecodeError:
-            error_detail += f" Response: {e.response.text[:500]}"
-        status_message = f"Submission Failed: {error_detail}"
-        print(status_message)
-        results_df = pd.DataFrame(results_log)
-        return status_message, results_df
-    except requests.exceptions.Timeout:
-        status_message = "Submission Failed: The request timed out."
-        print(status_message)
-        results_df = pd.DataFrame(results_log)
-        return status_message, results_df
-    except requests.exceptions.RequestException as e:
-        status_message = f"Submission Failed: Network error - {e}"
-        print(status_message)
-        results_df = pd.DataFrame(results_log)
-        return status_message, results_df
     except Exception as e:
-        status_message = f"An unexpected error occurred during submission: {e}"
-        print(status_message)
+        error_detail = f"An unexpected error occurred during submission: {e}"
+        print(error_detail)
         results_df = pd.DataFrame(results_log)
-        return status_message, results_df
+        return error_detail, results_df
 
 
 # --- Build Gradio Interface using Blocks ---
@@ -328,8 +306,6 @@ with gr.Blocks() as demo:
         """
     )
 
-    gr.LoginButton()
-
     run_button = gr.Button("Run Evaluation & Submit All Answers")
 
     status_output = gr.Textbox(label="Run Status / Submission Result", lines=5, interactive=False)
@@ -338,7 +314,8 @@ with gr.Blocks() as demo:
 
     run_button.click(
         fn=run_and_submit_all,
-        outputs=[status_output, results_table]
+        outputs=[status_output, results_table],
+        show_progress="full"
     )
 
 if __name__ == "__main__":

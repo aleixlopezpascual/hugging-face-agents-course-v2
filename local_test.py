@@ -136,14 +136,14 @@ def initialize_agent():
             model_id = "mistralai/Mistral-7B-Instruct-v0.3"
 
             agent = GAIAAgent(
-                model_type="HfApiModel",
+                model_type="ApiModel",
                 model_id=model_id,
                 api_key=os.getenv("HUGGINGFACEHUB_API_TOKEN"),
                 temperature=0.2,
                 executor_type="local",
                 verbose=True
             )
-            print(f"Using HfApiModel with model_id: {model_id}")
+            print(f"Using ApiModel with model_id: {model_id}")
             return agent
         except Exception as e:
             print(f"Error initializing with Hugging Face API: {e}")
